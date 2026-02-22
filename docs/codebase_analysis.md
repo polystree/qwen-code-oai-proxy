@@ -135,8 +135,8 @@ Qwen API client implementation that:
 - Implements request counting and quota management
 - Manages authentication error detection and retry logic
 - Supports both regular and streaming API calls
-
-- Implements model listing (mock implementation)
+- Supports `enable_thinking` parameter for models like `qwen3.5-plus` (chain-of-thought reasoning)
+- Implements model listing with supported models: `qwen3.5-plus`, `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 
 #### src/qwen/auth.js
 Authentication manager that:
@@ -219,7 +219,7 @@ Main chat completion endpoint:
 
 #### GET /v1/models
 Models listing endpoint:
-- Returns mock list of supported Qwen models
+- Returns list of supported Qwen models: `qwen3.5-plus`, `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 - Provides model metadata in OpenAI-compatible format
 
 #### GET /health
@@ -283,7 +283,7 @@ src/index.js
 - `QWEN_DEVICE_CODE_ENDPOINT`: OAuth device code endpoint (default provided)
 - `QWEN_TOKEN_ENDPOINT`: OAuth token endpoint (default provided)
 - `QWEN_SCOPE`: OAuth scope (default provided)
-- `DEFAULT_MODEL`: Default Qwen model (default: qwen3-coder-plus)
+- `DEFAULT_MODEL`: Default Qwen model (default: qwen3-coder-plus). Supported: `qwen3.5-plus`, `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 - `TOKEN_REFRESH_BUFFER`: Token refresh buffer in milliseconds (default: 30000)
 
 ### Installation and Setup Process
