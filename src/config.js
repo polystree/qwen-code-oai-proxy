@@ -47,4 +47,5 @@ module.exports = {
   apiKey: process.env.API_KEY ?
     process.env.API_KEY.split(',').map(key => key.trim()).filter(key => key.length > 0) :
     null, // API key(s) for securing access (can be multiple, comma-separated)
+
 };
