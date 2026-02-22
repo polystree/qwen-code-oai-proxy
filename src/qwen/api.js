@@ -6,6 +6,22 @@ const { PassThrough } = require('stream');
 const path = require('path');
 const { promises: fs } = require('fs');
 
+/**
+ * Safely serialize a value that may be a stream or contain circular references.
+ * Returns a plain string suitable for error messages and logging.
+ */
+function safeStringify(value) {
+  if (value === null || value === undefined) return String(value);
+  if (typeof value === 'string') return value;
+  // Streams and other objects with circular refs (e.g. TLSSocket)
+  if (typeof value.pipe === 'function') return '[Stream]';
+  try {
+    return JSON.stringify(value);
+  } catch (_) {
+    return String(value?.message || value);
+  }
+}
+
 // Create HTTP agents with connection pooling
 const httpAgent = new http.Agent({
   keepAlive: true,
@@ -32,13 +48,13 @@ const DEFAULT_MODEL = 'qwen3-coder-plus';
 // List of known Qwen models
 const QWEN_MODELS = [
   {
-    id: 'qwen3-coder-plus',
+    id: 'qwen3.5-plus',
     object: 'model',
     created: 1754686206,
     owned_by: 'qwen'
   },
   {
-    id: 'qwen3-coder-flash',
+    id: 'qwen3-coder-plus',
     object: 'model',
     created: 1754686206,
     owned_by: 'qwen'
@@ -56,6 +72,9 @@ const QWEN_MODELS = [
     owned_by: 'qwen'
   }
 ];
+
+// Models that support the enable_thinking parameter
+const THINKING_MODELS = ['qwen3.5-plus'];
 
 /**
  * Process messages to handle image content for vision models
@@ -614,27 +633,20 @@ class QwenAPI {
     return null;
   }
 
-  async getApiEndpoint(credentials) {
-    // Check if credentials contain a custom endpoint
+  /**
+   * Returns the API endpoint URL for the given credentials.
+   * All models use the resource_url from OAuth credentials.
+   */
+  async getApiEndpoint(credentials, model) {
+    let endpoint = DEFAULT_QWEN_API_BASE_URL;
     if (credentials && credentials.resource_url) {
-      let endpoint = credentials.resource_url;
-      // Ensure it has a scheme
-      if (!endpoint.startsWith('http')) {
-        endpoint = `https://${endpoint}`;
-      }
-      // Ensure it has the /v1 suffix
+      endpoint = credentials.resource_url;
+      if (!endpoint.startsWith('http')) endpoint = `https://${endpoint}`;
       if (!endpoint.endsWith('/v1')) {
-        if (endpoint.endsWith('/')) {
-          endpoint += 'v1';
-        } else {
-          endpoint += '/v1';
-        }
+        endpoint = endpoint.endsWith('/') ? `${endpoint}v1` : `${endpoint}/v1`;
       }
-      return endpoint;
-    } else {
-      // Use default endpoint
-      return DEFAULT_QWEN_API_BASE_URL;
     }
+    return endpoint;
   }
 
   async chatCompletions(request) {
@@ -690,8 +702,6 @@ class QwenAPI {
         // }
         
         try {
-          // Increment request count after acquiring lock but before processing
-          this.incrementAccountRequestCount(bestAccount.accountId);
           return await this.processRequestWithAccount(request, bestAccount);
         } finally {
           // Always release the lock after request is done (success or failure)
@@ -716,11 +726,11 @@ class QwenAPI {
     const { accountId, credentials } = accountInfo;
     
     // Get API endpoint
-    const apiEndpoint = await this.getApiEndpoint(credentials);
-    
-    // Make API call
-    const url = `${apiEndpoint}/chat/completions`;
-    const model = request.model || DEFAULT_MODEL;
+     const model = request.model || DEFAULT_MODEL;
+     const apiEndpoint = await this.getApiEndpoint(credentials, model);
+     
+     // Make API call
+     const url = `${apiEndpoint}/chat/completions`;
     
     // Process messages for vision model support
     const processedMessages = processMessagesForVision(request.messages, model);
@@ -739,9 +749,16 @@ class QwenAPI {
       stream: false
     };
 
+    // Add enable_thinking for supported models (e.g. qwen3.5-plus)
+    if (request.enable_thinking !== undefined) {
+      payload.enable_thinking = request.enable_thinking;
+    } else if (THINKING_MODELS.includes(model)) {
+      payload.enable_thinking = true;
+    }
+
     const headers = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${credentials.access_token}`,
+      'Authorization': `Bearer ${credentials?.access_token}`,
     };
 
     // Increment request count for successful request
@@ -774,6 +791,32 @@ class QwenAPI {
   }
 
   /**
+   * Read an error response body that may be a raw stream (responseType:'stream')
+   * or already-parsed JSON/string. Returns a plain object or null.
+   */
+  async readErrorBody(data) {
+    if (!data) return null;
+    // Already parsed (non-streaming requests)
+    if (typeof data === 'object' && typeof data.pipe !== 'function') return data;
+    // Stream — consume it into a buffer and parse
+    if (typeof data.pipe === 'function') {
+      try {
+        const chunks = [];
+        await new Promise((resolve, reject) => {
+          data.on('data', c => chunks.push(c));
+          data.on('end', resolve);
+          data.on('error', reject);
+        });
+        const text = Buffer.concat(chunks).toString('utf8');
+        try { return JSON.parse(text); } catch (_) { return { raw: text }; }
+      } catch (_) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /**
    * Handle request errors with smart account management
    */
   async handleRequestError(error, accountId) {
@@ -783,12 +826,16 @@ class QwenAPI {
     }
 
     const status = error.response.status;
-    const errorData = error.response.data || {};
-    
+    // error.response.data may be a stream when responseType:'stream' was used
+    const errorData = await this.readErrorBody(error.response.data) || {};
+    const errorMsg = errorData?.error?.message || errorData?.message || errorData?.raw || JSON.stringify(errorData);
+
+    console.log(`\x1b[33mReceived ${status} error for account ${accountId}: ${errorMsg}\x1b[0m`);
+
     // Mark account as failed for specific error types
     if (status === 429 || // Rate limit/quota exceeded
-        (status === 401 && errorData.error?.message?.includes('Invalid access token')) ||
-        (status === 400 && errorData.error?.message?.includes('quota'))) {
+        (status === 401 && errorMsg.includes('Invalid access token')) ||
+        (status === 400 && errorMsg.includes('quota'))) {
       
       console.log(`\x1b[33mMarking account ${accountId} as failed due to ${status} error\x1b[0m`);
       await this.markAccountAsFailed(accountId);
@@ -806,9 +853,7 @@ class QwenAPI {
         await this.markAccountAsFailed(accountId);
       }
     } else {
-      // Other errors - log but don't mark as failed also log error details like error message
-      console.log(`\x1b[33mReceived ${status} error for account ${accountId}, not marking as failed\x1b[0m`);
-      console.log(`\x1b[33mError details: ${JSON.stringify(errorData)}\x1b[0m`);
+      console.log(`\x1b[33mNot marking account ${accountId} as failed for ${status} error\x1b[0m`);
     }
     
     // For 500/502/504 errors, don't mark account as failed (temporary server issues)
@@ -821,14 +866,14 @@ class QwenAPI {
     // Get a valid access token (automatically refreshes if needed)
     const accessToken = await this.authManager.getValidAccessToken();
     const credentials = await this.authManager.loadCredentials();
-    const apiEndpoint = await this.getApiEndpoint(credentials);
-    
-    // Make API call
-    const url = `${apiEndpoint}/chat/completions`;
-    const model = request.model || DEFAULT_MODEL;
-    
-    // Process messages for vision model support
-    const processedMessages = processMessagesForVision(request.messages, model);
+     const model = request.model || DEFAULT_MODEL;
+     const apiEndpoint = await this.getApiEndpoint(credentials, model);
+     
+     // Make API call
+     const url = `${apiEndpoint}/chat/completions`;
+     
+     // Process messages for vision model support
+     const processedMessages = processMessagesForVision(request.messages, model);
     
     const payload = {
       model: model,
@@ -842,10 +887,17 @@ class QwenAPI {
       tool_choice: request.tool_choice,
       reasoning: request.reasoning
     };
+
+    // Add enable_thinking for supported models (e.g. qwen3.5-plus)
+    if (request.enable_thinking !== undefined) {
+      payload.enable_thinking = request.enable_thinking;
+    } else if (THINKING_MODELS.includes(model)) {
+      payload.enable_thinking = true;
+    }
     
     const headers = {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${accessToken}`,
+      'Authorization': `Bearer ${credentials?.access_token}`,
 
     };
     
@@ -896,13 +948,13 @@ class QwenAPI {
         } catch (retryError) {
           console.error('\x1b[31m%s\x1b[0m', 'Request failed even after token refresh');
           // If retry fails, throw the original error with additional context
-          throw new Error(`Qwen API error (after token refresh attempt): ${error.response?.status || 'N/A'} ${JSON.stringify(error.response?.data || error.message)}`);
+          throw new Error(`Qwen API error (after token refresh attempt): ${error.response?.status || 'N/A'} ${safeStringify(error.response?.data || error.message)}`);
         }
       }
       
       if (error.response) {
         // The request was made and the server responded with a status code
-        throw new Error(`Qwen API error: ${error.response.status} ${JSON.stringify(error.response.data)}`);
+        throw new Error(`Qwen API error: ${error.response.status} ${safeStringify(error.response.data)}`);
       } else if (error.request) {
         // The request was made but no response was received
         throw new Error(`Qwen API request failed: No response received`);
@@ -1013,15 +1065,14 @@ class QwenAPI {
       if (!this.authManager.isTokenValid(credentials)) {
         credentials = await this.authManager.performTokenRefresh(credentials, forcedAccountId);
       }
-      const apiEndpoint = await this.getApiEndpoint(credentials);
-      const url = `${apiEndpoint}/chat/completions`;
       const model = request.model || DEFAULT_MODEL;
+      const apiEndpoint = await this.getApiEndpoint(credentials, model);
+      const url = `${apiEndpoint}/chat/completions`;
       const processedMessages = processMessagesForVision(request.messages, model);
       const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
-      const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
-      
-      // Increment request count for successful request
-      await this.incrementRequestCount(forcedAccountId);
+      // Add enable_thinking for supported models (e.g. qwen3.5-plus)
+      if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
+      const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
 
       // Log which account is being used with Request number
       console.log(`\x1b[32m[New Streaming Request] Using account ${forcedAccountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(forcedAccountId)} today)\x1b[0m`);
@@ -1036,11 +1087,13 @@ class QwenAPI {
       // Use default single account mode
       const accessToken = await this.authManager.getValidAccessToken();
       const credentials = await this.authManager.loadCredentials();
-      const apiEndpoint = await this.getApiEndpoint(credentials);
-      const url = `${apiEndpoint}/chat/completions`;
       const model = request.model || DEFAULT_MODEL;
+      const apiEndpoint = await this.getApiEndpoint(credentials, model);
+      const url = `${apiEndpoint}/chat/completions`;
       const processedMessages = processMessagesForVision(request.messages, model);
       const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
+      // Add enable_thinking for supported models (e.g. qwen3.5-plus)
+      if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
       
       // Increment request count for successful request
@@ -1082,17 +1135,16 @@ class QwenAPI {
         // }
         
         try {
-          const apiEndpoint = await this.getApiEndpoint(credentials);
-          const url = `${apiEndpoint}/chat/completions`;
-          const model = request.model || DEFAULT_MODEL;
-          const processedMessages = processMessagesForVision(request.messages, model);
-          const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
-          const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
+      const model = request.model || DEFAULT_MODEL;
+      const apiEndpoint = await this.getApiEndpoint(credentials, model);
+      const url = `${apiEndpoint}/chat/completions`;
+      const processedMessages = processMessagesForVision(request.messages, model);
+      const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
+      // Add enable_thinking for supported models (e.g. qwen3.5-plus)
+      if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
+      const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
           const stream = new PassThrough();
           
-          // Increment request count after acquiring lock but before processing
-          this.incrementAccountRequestCount(accountId);
-
           // Increment request count for successful request
           await this.incrementRequestCount(accountId);
 
@@ -1321,13 +1373,13 @@ class QwenAPI {
         } catch (retryError) {
           console.error('\x1b[31m%s\x1b[0m', 'Web search request failed even after token refresh');
           // If retry fails, throw the original error with additional context
-          throw new Error(`Qwen web search API error (after token refresh attempt): ${error.response?.status || 'N/A'} ${JSON.stringify(error.response?.data || error.message)}`);
+          throw new Error(`Qwen web search API error (after token refresh attempt): ${error.response?.status || 'N/A'} ${safeStringify(error.response?.data || error.message)}`);
         }
       }
       
       if (error.response) {
         // The request was made and the server responded with a status code
-        throw new Error(`Qwen web search API error: ${error.response.status} ${JSON.stringify(error.response.data)}`);
+        throw new Error(`Qwen web search API error: ${error.response.status} ${safeStringify(error.response.data)}`);
       } else if (error.request) {
         // The request was made but no response was received
         throw new Error(`Qwen web search API request failed: No response received`);
