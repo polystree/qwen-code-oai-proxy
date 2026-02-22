@@ -163,6 +163,7 @@ Response includes:
 
 The proxy server can be configured using environment variables. Create a `.env` file in the project root or set the variables directly in your environment.
 
+*   `DEFAULT_MODEL`: Default model to use when not specified in requests (default: `qwen3-coder-plus`). Options: `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 *   `LOG_FILE_LIMIT`: Maximum number of debug log files to keep (default: 20)
 *   `DEBUG_LOG`: Set to `true` to enable debug logging (default: false)
 *   `API_KEY`: Set API key(s) for authentication (comma-separated for multiple keys)
@@ -252,11 +253,13 @@ curl -X POST http://localhost:8080/v1/chat/completions \
 
 The proxy supports the following Qwen models:
 
-*   `qwen3-coder-plus` - Primary coding model with enhanced capabilities
+*   `qwen3-coder-plus` - Primary coding model (also exposed internally as the Qwen 3.5 coder model). Best for agentic coding tasks with 1M context window.
 *   `qwen3-coder-flash` - Faster, lighter coding model for quick responses
 *   `vision-model` - Multimodal model with image processing capabilities
 
-**Note**: Use the exact model name as shown above when configuring your client applications.
+> **Note on Qwen 3.5:** `qwen3-coder-plus` is the underlying model behind Qwen 3.5's coding capabilities. You do not need a separate Bailian API key — standard OAuth credentials work fine. Just use `qwen3-coder-plus` as the model name.
+
+**Note**: Use the exact model names as shown above when configuring your client applications.
 
 ## Supported Endpoints
 
