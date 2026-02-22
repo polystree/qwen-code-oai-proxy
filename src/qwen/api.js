@@ -73,8 +73,18 @@ const QWEN_MODELS = [
   }
 ];
 
-// Models that support the enable_thinking parameter
-const THINKING_MODELS = ['qwen3.5-plus'];
+// Models that support the enable_thinking parameter (user-facing aliases)
+const THINKING_MODELS = ['qwen3.5-plus', 'qwen3-coder-plus', 'coder-model'];
+
+// Map user-facing model aliases to the server model id expected by Qwen
+const MODEL_ALIASES_TO_QWEN = {
+  'qwen3.5-plus': 'coder-model',
+  'qwen3-coder-plus': 'coder-model'
+};
+
+function normalizeModelForQwen(model) {
+  return MODEL_ALIASES_TO_QWEN[model] || model;
+}
 
 /**
  * Process messages to handle image content for vision models
@@ -727,6 +737,7 @@ class QwenAPI {
     
     // Get API endpoint
      const model = request.model || DEFAULT_MODEL;
+     const upstreamModel = normalizeModelForQwen(model);
      const apiEndpoint = await this.getApiEndpoint(credentials, model);
      
      // Make API call
@@ -736,7 +747,7 @@ class QwenAPI {
     const processedMessages = processMessagesForVision(request.messages, model);
     
     const payload = {
-      model: model,
+      model: upstreamModel,
       messages: processedMessages,
       temperature: request.temperature,
       max_tokens: request.max_tokens,
@@ -867,6 +878,7 @@ class QwenAPI {
     const accessToken = await this.authManager.getValidAccessToken();
     const credentials = await this.authManager.loadCredentials();
      const model = request.model || DEFAULT_MODEL;
+     const upstreamModel = normalizeModelForQwen(model);
      const apiEndpoint = await this.getApiEndpoint(credentials, model);
      
      // Make API call
@@ -876,7 +888,7 @@ class QwenAPI {
      const processedMessages = processMessagesForVision(request.messages, model);
     
     const payload = {
-      model: model,
+      model: upstreamModel,
       messages: processedMessages,
       temperature: request.temperature,
       max_tokens: request.max_tokens,
@@ -1066,10 +1078,11 @@ class QwenAPI {
         credentials = await this.authManager.performTokenRefresh(credentials, forcedAccountId);
       }
       const model = request.model || DEFAULT_MODEL;
+      const upstreamModel = normalizeModelForQwen(model);
       const apiEndpoint = await this.getApiEndpoint(credentials, model);
       const url = `${apiEndpoint}/chat/completions`;
       const processedMessages = processMessagesForVision(request.messages, model);
-      const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
+      const payload = { model: upstreamModel, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
       // Add enable_thinking for supported models (e.g. qwen3.5-plus)
       if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
@@ -1088,10 +1101,11 @@ class QwenAPI {
       const accessToken = await this.authManager.getValidAccessToken();
       const credentials = await this.authManager.loadCredentials();
       const model = request.model || DEFAULT_MODEL;
+      const upstreamModel = normalizeModelForQwen(model);
       const apiEndpoint = await this.getApiEndpoint(credentials, model);
       const url = `${apiEndpoint}/chat/completions`;
       const processedMessages = processMessagesForVision(request.messages, model);
-      const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
+      const payload = { model: upstreamModel, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
       // Add enable_thinking for supported models (e.g. qwen3.5-plus)
       if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
@@ -1136,10 +1150,11 @@ class QwenAPI {
         
         try {
       const model = request.model || DEFAULT_MODEL;
+      const upstreamModel = normalizeModelForQwen(model);
       const apiEndpoint = await this.getApiEndpoint(credentials, model);
       const url = `${apiEndpoint}/chat/completions`;
       const processedMessages = processMessagesForVision(request.messages, model);
-      const payload = { model, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
+      const payload = { model: upstreamModel, messages: processedMessages, temperature: request.temperature, max_tokens: request.max_tokens, top_p: request.top_p, top_k: request.top_k, repetition_penalty: request.repetition_penalty, tools: request.tools, tool_choice: request.tool_choice, reasoning: request.reasoning, stream: true, stream_options: { include_usage: true } };
       // Add enable_thinking for supported models (e.g. qwen3.5-plus)
       if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };

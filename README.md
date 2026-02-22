@@ -163,7 +163,7 @@ Response includes:
 
 The proxy server can be configured using environment variables. Create a `.env` file in the project root or set the variables directly in your environment.
 
-*   `DEFAULT_MODEL`: Default model to use when not specified in requests (default: `qwen3-coder-plus`). Options: `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
+*   `DEFAULT_MODEL`: Default model to use when not specified in requests (default: `qwen3-coder-plus`). Options: `qwen3.5-plus`, `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 *   `LOG_FILE_LIMIT`: Maximum number of debug log files to keep (default: 20)
 *   `DEBUG_LOG`: Set to `true` to enable debug logging (default: false)
 *   `API_KEY`: Set API key(s) for authentication (comma-separated for multiple keys)
@@ -253,11 +253,12 @@ curl -X POST http://localhost:8080/v1/chat/completions \
 
 The proxy supports the following Qwen models:
 
-*   `qwen3-coder-plus` - Primary coding model (also exposed internally as the Qwen 3.5 coder model). Best for agentic coding tasks with 1M context window.
+*   `qwen3.5-plus` - User-facing Qwen 3.5 label. The proxy maps this to upstream `coder-model` automatically.
+*   `qwen3-coder-plus` - Alias for the same coder model family. Also mapped to upstream `coder-model`.
 *   `qwen3-coder-flash` - Faster, lighter coding model for quick responses
 *   `vision-model` - Multimodal model with image processing capabilities
 
-> **Note on Qwen 3.5:** `qwen3-coder-plus` is the underlying model behind Qwen 3.5's coding capabilities. You do not need a separate Bailian API key — standard OAuth credentials work fine. Just use `qwen3-coder-plus` as the model name.
+> **Note on model mapping:** `qwen3.5-plus` and `qwen3-coder-plus` are accepted by the proxy as client-facing names and are normalized to upstream `coder-model` when calling Qwen. OAuth credentials are sufficient; no separate Bailian API key is required.
 
 **Note**: Use the exact model names as shown above when configuring your client applications.
 
@@ -446,5 +447,3 @@ For more detailed documentation, see the `docs/` directory.
 For information about configuring a default account, see `docs/default-account.md`.
 
 ---
-
-
