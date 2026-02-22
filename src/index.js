@@ -127,6 +127,7 @@ class QwenOpenAIProxy {
         top_k: req.body.top_k || config.defaultTopK,
         repetition_penalty: req.body.repetition_penalty || config.defaultRepetitionPenalty,
         reasoning: req.body.reasoning,
+        enable_thinking: req.body.enable_thinking ?? req.body.extra_body?.enable_thinking,
         accountId
       });
       
@@ -187,6 +188,7 @@ class QwenOpenAIProxy {
         top_k: req.body.top_k || config.defaultTopK,
         repetition_penalty: req.body.repetition_penalty || config.defaultRepetitionPenalty,
         reasoning: req.body.reasoning,
+        enable_thinking: req.body.enable_thinking ?? req.body.extra_body?.enable_thinking,
         accountId
       });
       
