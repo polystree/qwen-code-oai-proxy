@@ -197,6 +197,62 @@ You can also enable round-robin via CLI flag:
 npm start -- --round-robin
 ```
 
+### Multi-Account Rotation Strategies
+
+The proxy supports two account selection strategies when using multiple OAuth accounts:
+
+#### Freshness-Based Selection (Default)
+
+By default, the proxy selects the account with the **freshest token** (longest time until expiry). This is optimal for most use cases as it:
+- Maximizes token utilization before expiration
+- Reduces the frequency of token refreshes
+- Prioritizes accounts with the most available quota
+
+#### Round-Robin Rotation
+
+When `ROUND_ROBIN=true`, the proxy rotates through accounts sequentially:
+
+**How it works:**
+1. Accounts are rotated in order (account A → account B → account C → back to A)
+2. Each successful request advances to the next account
+3. Rate-limited or unhealthy accounts are skipped automatically
+4. Works with all endpoints: chat completions, streaming, and web search
+
+**When to use round-robin:**
+- You have multiple accounts and want to distribute load evenly
+- You're hitting per-account rate limits and need to spread requests
+- You want predictable, sequential account usage for monitoring/debugging
+
+**Example with 3 accounts:**
+```
+Request 1 → account-alpha (Request #1 today)
+Request 2 → account-beta  (Request #1 today)
+Request 3 → account-gamma (Request #1 today)
+Request 4 → account-alpha (Request #2 today)
+Request 5 → account-beta  (Request #2 today)
+```
+
+**Enable round-robin:**
+
+Via environment variable:
+```bash
+ROUND_ROBIN=true
+```
+
+Or via CLI flag:
+```bash
+npm start -- --round-robin
+```
+
+**Monitor rotation in logs:**
+Each request log shows which account was used and its request count:
+```
+[New Streaming Request] Using account account-alpha (58.3 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-beta  (59.1 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-gamma (57.9 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-alpha (58.2 minutes left)) (Request #2 today)
+```
+
 ## Example Usage
 
 ### Using JavaScript/Node.js:
