@@ -170,6 +170,7 @@ The proxy server can be configured using environment variables. Create a `.env` 
 *   `DEFAULT_ACCOUNT`: Specify which account the proxy should use by default (when using multi-account setup)
     *   Should match the name used when adding an account with `npm run auth add <name>`
     *   If not set or invalid, the proxy will use the first available account
+*   `ROUND_ROBIN`: Set to `true` to rotate accounts in round-robin order instead of freshness-based selection (default: false)
 
 Example `.env` file:
 ```bash
@@ -185,6 +186,15 @@ API_KEY=your-secret-key-here
 # Specify which account to use by default (when using multi-account setup)
 # Should match the name used when adding an account with 'npm run auth add <name>'
 DEFAULT_ACCOUNT=my-primary-account
+
+# Optional: rotate accounts in round-robin order
+ROUND_ROBIN=false
+```
+
+You can also enable round-robin via CLI flag:
+
+```bash
+npm start -- --round-robin
 ```
 
 ## Example Usage
