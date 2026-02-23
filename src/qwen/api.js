@@ -5,6 +5,7 @@ const { QwenAuthManager } = require('./auth.js');
 const { PassThrough } = require('stream');
 const path = require('path');
 const { promises: fs } = require('fs');
+const config = require('../config');
 
 /**
  * Safely serialize a value that may be a stream or contain circular references.
@@ -250,6 +251,10 @@ class QwenAPI {
     // Rate limiting per account
     this.accountRequestCounts = new Map(); // Track requests per account per time window
     this.requestWindowDuration = 60000; // 1 minute window
+
+    // Account rotation strategy
+    this.useRoundRobin = config.roundRobin === true;
+    this.roundRobinIndex = 0;
     
     // Separate counters for chat vs web search
     this.webSearchRequestCounts = new Map(); // Track web search requests per account per day
@@ -644,6 +649,70 @@ class QwenAPI {
   }
 
   /**
+   * Get the next account using round-robin rotation.
+   * @param {Set<string>} exclude - Account ids to skip for this request.
+   * @returns {Object|null} Account info with {accountId, credentials}
+   */
+  async getRoundRobinAccount(exclude = new Set()) {
+    const accountIds = this.authManager.getAccountIds();
+    let healthyAccountIds = this.getHealthyAccounts(accountIds);
+
+    if (exclude && exclude.size) {
+      healthyAccountIds = healthyAccountIds.filter(id => !exclude.has(id));
+    }
+
+    if (healthyAccountIds.length === 0) {
+      console.log('No healthy accounts available');
+      return null;
+    }
+
+    const total = healthyAccountIds.length;
+
+    for (let offset = 0; offset < total; offset++) {
+      const currentIndex = (this.roundRobinIndex + offset) % total;
+      const accountId = healthyAccountIds[currentIndex];
+      const credentials = this.authManager.getAccountCredentials(accountId);
+
+      if (!credentials) {
+        continue;
+      }
+
+      let selectedCredentials = credentials;
+      const minutesLeft = (credentials.expiry_date - Date.now()) / 60000;
+
+      if (minutesLeft < 0) {
+        console.log(`Account ${accountId} is expired, attempting refresh...`);
+        try {
+          selectedCredentials = await this.authManager.performTokenRefresh(credentials, accountId);
+          console.log(`Successfully refreshed account ${accountId}`);
+        } catch (refreshError) {
+          console.log(`Failed to refresh account ${accountId}: ${refreshError.message}`);
+          continue;
+        }
+      }
+
+      this.roundRobinIndex = (currentIndex + 1) % total;
+      return {
+        accountId,
+        credentials: selectedCredentials
+      };
+    }
+
+    console.log('Could not prepare any account for use');
+    return null;
+  }
+
+  /**
+   * Select next account based on configured rotation strategy.
+   */
+  async getNextAccount(exclude = new Set()) {
+    if (this.useRoundRobin) {
+      return this.getRoundRobinAccount(exclude);
+    }
+    return this.getBestAccount(exclude);
+  }
+
+  /**
    * Returns the API endpoint URL for the given credentials.
    * All models use the resource_url from OAuth credentials.
    */
@@ -686,19 +755,19 @@ class QwenAPI {
     
     const tried = new Set();
     let lastError = null;
-    const maxAttempts = 2;
+    const maxAttempts = this.useRoundRobin ? Math.max(2, accountIds.length) : 2;
     
     for (let i = 0; i < maxAttempts; i++) {
-      const bestAccount = await this.getBestAccount(tried);
-      if (!bestAccount) {
+      const selectedAccount = await this.getNextAccount(tried);
+      if (!selectedAccount) {
         break;
       }
       
       try {
         // Check if account is rate limited
-        if (this.isAccountRateLimited(bestAccount.accountId)) {
+        if (this.isAccountRateLimited(selectedAccount.accountId)) {
           // Mark account as tried and continue to the next
-          tried.add(bestAccount.accountId);
+          tried.add(selectedAccount.accountId);
           continue;
         }
         
@@ -712,15 +781,15 @@ class QwenAPI {
         // }
         
         try {
-          return await this.processRequestWithAccount(request, bestAccount);
+          return await this.processRequestWithAccount(request, selectedAccount);
         } finally {
           // Always release the lock after request is done (success or failure)
           // this.releaseAccountLock(bestAccount.accountId);
         }
       } catch (error) {
         lastError = error;
-        await this.handleRequestError(error, bestAccount.accountId);
-        tried.add(bestAccount.accountId);
+        await this.handleRequestError(error, selectedAccount.accountId);
+        tried.add(selectedAccount.accountId);
         continue;
       }
     }
@@ -772,18 +841,17 @@ class QwenAPI {
       'Authorization': `Bearer ${credentials?.access_token}`,
     };
 
-    // Increment request count for successful request
-    await this.incrementRequestCount(accountId);
-
-    // Log which account is being used with Request number
-    console.log(`\x1b[32m[New Normal Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(accountId)} today)\x1b[0m`);
-
     const response = await axios.post(url, payload, { 
       headers: headers,
       timeout: 300000, // 5 minutes timeout
       httpAgent,
       httpsAgent
     });
+
+    // Increment per-account rate-limit window and request counter only on success
+    this.incrementAccountRequestCount(accountId);
+    await this.incrementRequestCount(accountId);
+    console.log(`\x1b[32m[New Normal Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(accountId)} today)\x1b[0m`);
     
     // Reset auth error count on successful request
     this.resetAuthErrorCount(accountId);
@@ -914,13 +982,12 @@ class QwenAPI {
     };
     
     try {
-      // Increment request count for successful request
-      await this.incrementRequestCount('default');
+      const response = await axios.post(url, payload, { headers, timeout: 300000, httpAgent, httpsAgent }); // 5 minute timeout
 
-      // Log which account is being used with Request number
+      // Increment and log only after a successful upstream response
+      await this.incrementRequestCount('default');
       console.log(`\x1b[32m[New Normal Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount('default')} today)\x1b[0m`);
 
-      const response = await axios.post(url, payload, { headers, timeout: 300000, httpAgent, httpsAgent }); // 5 minute timeout
       // Reset auth error count on successful request (for consistency, even though we don't rotate)
       this.resetAuthErrorCount('default');
 
@@ -953,6 +1020,11 @@ class QwenAPI {
           };
           
           const retryResponse = await axios.post(url, payload, { headers: retryHeaders, timeout: 300000, httpAgent, httpsAgent });
+
+          // Increment and log only after a successful upstream response
+          await this.incrementRequestCount('default');
+          console.log(`\x1b[32m[New Normal Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount('default')} today)\x1b[0m`);
+
           console.log('\x1b[32m%s\x1b[0m', 'Request succeeded after token refresh');
           // Reset auth error count on successful request
           this.resetAuthErrorCount('default');
@@ -1087,11 +1159,13 @@ class QwenAPI {
       if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
 
-      // Log which account is being used with Request number
-      console.log(`\x1b[32m[New Streaming Request] Using account ${forcedAccountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(forcedAccountId)} today)\x1b[0m`);
-      
       const stream = new PassThrough();
       const response = await axios.post(url, payload, { headers, timeout: 300000, responseType: 'stream', httpAgent, httpsAgent });
+
+      // Increment and log only after a successful upstream response
+      await this.incrementRequestCount(forcedAccountId);
+      console.log(`\x1b[32m[New Streaming Request] Using account ${forcedAccountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(forcedAccountId)} today)\x1b[0m`);
+
       response.data.pipe(stream);
       return stream;
     }
@@ -1110,26 +1184,25 @@ class QwenAPI {
       if (request.enable_thinking !== undefined) { payload.enable_thinking = request.enable_thinking; } else if (THINKING_MODELS.includes(model)) { payload.enable_thinking = true; }
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${accessToken}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
       
-      // Increment request count for successful request
-      await this.incrementRequestCount('default');
-
-      // Log which account is being used with Request number
-      console.log(`\x1b[32m[New Streaming Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount('default')} today)\x1b[0m`);
-          
-      
       const stream = new PassThrough();
       const response = await axios.post(url, payload, { headers, timeout: 300000, responseType: 'stream', httpAgent, httpsAgent });
+
+      // Increment and log only after a successful upstream response
+      await this.incrementRequestCount('default');
+      console.log(`\x1b[32m[New Streaming Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount('default')} today)\x1b[0m`);
+
       response.data.pipe(stream);
       return stream;
     }
 
-    // Two-attempt rotation with account locking and rate limiting
+    // Account rotation with account locking and rate limiting
     const tried = new Set();
     let lastError = null;
-    for (let i = 0; i < 2; i++) {
-      const bestAccount = await this.getBestAccount(tried);
-      if (!bestAccount) break;
-      const { accountId, credentials } = bestAccount;
+    const maxAttempts = this.useRoundRobin ? Math.max(2, accountIds.length) : 2;
+    for (let i = 0; i < maxAttempts; i++) {
+      const selectedAccount = await this.getNextAccount(tried);
+      if (!selectedAccount) break;
+      const { accountId, credentials } = selectedAccount;
       
       try {
         // Check if account is rate limited
@@ -1160,13 +1233,13 @@ class QwenAPI {
       const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${credentials?.access_token}`, 'User-Agent': 'QwenOpenAIProxy/1.0.0 (linux; x64)', 'Accept': 'text/event-stream' };
           const stream = new PassThrough();
           
-          // Increment request count for successful request
-          await this.incrementRequestCount(accountId);
-
-          // Log which account is being used with Request number
-          console.log(`\x1b[32m[New Streaming Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(accountId)} today)\x1b[0m`);
-          
           const response = await axios.post(url, payload, { headers, timeout: 300000, responseType: 'stream', httpAgent, httpsAgent });
+
+          // Increment per-account rate-limit window and request counter only on success
+          this.incrementAccountRequestCount(accountId);
+          await this.incrementRequestCount(accountId);
+          console.log(`\x1b[32m[New Streaming Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Request #${this.getRequestCount(accountId)} today)\x1b[0m`);
+
           response.data.pipe(stream);
           return stream;
         } finally {
@@ -1217,31 +1290,30 @@ class QwenAPI {
     
     const tried = new Set();
     let lastError = null;
-    const maxAttempts = 2;
+    const maxAttempts = this.useRoundRobin ? Math.max(2, accountIds.length) : 2;
     
     for (let i = 0; i < maxAttempts; i++) {
-      const bestAccount = await this.getBestAccount(tried);
-      if (!bestAccount) {
+      const selectedAccount = await this.getNextAccount(tried);
+      if (!selectedAccount) {
         break;
       }
       
       try {
         // Check if account is rate limited
-        if (this.isAccountRateLimited(bestAccount.accountId)) {
-          tried.add(bestAccount.accountId);
+        if (this.isAccountRateLimited(selectedAccount.accountId)) {
+          tried.add(selectedAccount.accountId);
           continue;
         }
         
         try {
-          this.incrementAccountRequestCount(bestAccount.accountId);
-          return await this.processWebSearchWithAccount(request, bestAccount);
+          return await this.processWebSearchWithAccount(request, selectedAccount);
         } finally {
           // Account handling done in processWebSearchWithAccount
         }
       } catch (error) {
         lastError = error;
-        await this.handleRequestError(error, bestAccount.accountId);
-        tried.add(bestAccount.accountId);
+        await this.handleRequestError(error, selectedAccount.accountId);
+        tried.add(selectedAccount.accountId);
         continue;
       }
     }
@@ -1292,18 +1364,17 @@ class QwenAPI {
       'Authorization': `Bearer ${credentials.access_token}`,
     };
 
-    // Increment web search request count for successful request
-    await this.incrementWebSearchRequestCount(accountId);
-
-    // Log which account is being used with web search request number
-    console.log(`\x1b[32m[New Web Search Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Web Search #${this.getWebSearchRequestCount(accountId)} today)\x1b[0m`);
-
     const response = await axios.post(webSearchUrl, payload, { 
       headers: headers,
       timeout: 300000, // 5 minutes timeout
       httpAgent,
       httpsAgent
     });
+
+    // Increment and log only after a successful upstream response
+    this.incrementAccountRequestCount(accountId);
+    await this.incrementWebSearchRequestCount(accountId);
+    console.log(`\x1b[32m[New Web Search Request] Using account ${accountId} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Web Search #${this.getWebSearchRequestCount(accountId)} today)\x1b[0m`);
     
     // Reset auth error count on successful request
     this.resetAuthErrorCount(accountId);
@@ -1341,13 +1412,11 @@ class QwenAPI {
     };
     
     try {
-      // Increment web search request count for successful request
-      await this.incrementWebSearchRequestCount('default');
-
-      // Log which account is being used with web search request number
-      console.log(`\x1b[32m[New Web Search Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Web Search #${this.getWebSearchRequestCount('default')} today)\x1b[0m`);
-
       const response = await axios.post(webSearchUrl, payload, { headers, timeout: 300000, httpAgent, httpsAgent });
+
+      // Increment and log only after a successful upstream response
+      await this.incrementWebSearchRequestCount('default');
+      console.log(`\x1b[32m[New Web Search Request] Using account ${'default'} (${((credentials.expiry_date - Date.now()) / 60000).toFixed(1)} minutes left)) (Web Search #${this.getWebSearchRequestCount('default')} today)\x1b[0m`);
       
       // Reset auth error count on successful request
       this.resetAuthErrorCount('default');
