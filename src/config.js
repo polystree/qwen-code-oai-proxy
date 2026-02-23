@@ -1,6 +1,10 @@
 // src/config.js
 require('dotenv').config();
 
+const cliArgs = new Set(process.argv.slice(2));
+const isRoundRobinFromCli = cliArgs.has('--round-robin');
+const isRoundRobinFromEnv = process.env.ROUND_ROBIN === 'true';
+
 module.exports = {
   // Server configuration
   port: parseInt(process.env.PORT) || 8080,
@@ -34,6 +38,10 @@ module.exports = {
   
   // Default account to use first (if available)
   defaultAccount: process.env.DEFAULT_ACCOUNT || '',
+
+  // Account rotation strategy
+  // Enabled when ROUND_ROBIN=true or the process is started with --round-robin
+  roundRobin: isRoundRobinFromCli || isRoundRobinFromEnv,
   
   // Qwen Code authentication usage
   // Set to false to disable using the default ~/.qwen/oauth_creds.json file
@@ -47,4 +55,5 @@ module.exports = {
   apiKey: process.env.API_KEY ?
     process.env.API_KEY.split(',').map(key => key.trim()).filter(key => key.length > 0) :
     null, // API key(s) for securing access (can be multiple, comma-separated)
+
 };

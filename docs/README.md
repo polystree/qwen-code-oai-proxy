@@ -94,6 +94,7 @@ The proxy server can be configured using environment variables. Create a `.env` 
 - `DEFAULT_ACCOUNT`: Specify which account the proxy should use by default (when using multi-account setup)
     - Should match the name used when adding an account with `npm run auth add <name>`
     - If not set or invalid, the proxy will use the first available account
+- `ROUND_ROBIN`: Set to `true` to rotate multi-account requests in round-robin order (default: false)
 
 For information about temperature settings and other model parameters, see `temperature-settings.md`.
 

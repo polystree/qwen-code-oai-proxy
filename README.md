@@ -163,12 +163,14 @@ Response includes:
 
 The proxy server can be configured using environment variables. Create a `.env` file in the project root or set the variables directly in your environment.
 
+*   `DEFAULT_MODEL`: Default model to use when not specified in requests (default: `qwen3-coder-plus`). Options: `qwen3.5-plus`, `qwen3-coder-plus`, `qwen3-coder-flash`, `vision-model`
 *   `LOG_FILE_LIMIT`: Maximum number of debug log files to keep (default: 20)
 *   `DEBUG_LOG`: Set to `true` to enable debug logging (default: false)
 *   `API_KEY`: Set API key(s) for authentication (comma-separated for multiple keys)
 *   `DEFAULT_ACCOUNT`: Specify which account the proxy should use by default (when using multi-account setup)
     *   Should match the name used when adding an account with `npm run auth add <name>`
     *   If not set or invalid, the proxy will use the first available account
+*   `ROUND_ROBIN`: Set to `true` to rotate accounts in round-robin order instead of freshness-based selection (default: false)
 
 Example `.env` file:
 ```bash
@@ -184,6 +186,71 @@ API_KEY=your-secret-key-here
 # Specify which account to use by default (when using multi-account setup)
 # Should match the name used when adding an account with 'npm run auth add <name>'
 DEFAULT_ACCOUNT=my-primary-account
+
+# Optional: rotate accounts in round-robin order
+ROUND_ROBIN=false
+```
+
+You can also enable round-robin via CLI flag:
+
+```bash
+npm start -- --round-robin
+```
+
+### Multi-Account Rotation Strategies
+
+The proxy supports two account selection strategies when using multiple OAuth accounts:
+
+#### Freshness-Based Selection (Default)
+
+By default, the proxy selects the account with the **freshest token** (longest time until expiry). This is optimal for most use cases as it:
+- Maximizes token utilization before expiration
+- Reduces the frequency of token refreshes
+- Prioritizes accounts with the most available quota
+
+#### Round-Robin Rotation
+
+When `ROUND_ROBIN=true`, the proxy rotates through accounts sequentially:
+
+**How it works:**
+1. Accounts are rotated in order (account A → account B → account C → back to A)
+2. Each successful request advances to the next account
+3. Rate-limited or unhealthy accounts are skipped automatically
+4. Works with all endpoints: chat completions, streaming, and web search
+
+**When to use round-robin:**
+- You have multiple accounts and want to distribute load evenly
+- You're hitting per-account rate limits and need to spread requests
+- You want predictable, sequential account usage for monitoring/debugging
+
+**Example with 3 accounts:**
+```
+Request 1 → account-alpha (Request #1 today)
+Request 2 → account-beta  (Request #1 today)
+Request 3 → account-gamma (Request #1 today)
+Request 4 → account-alpha (Request #2 today)
+Request 5 → account-beta  (Request #2 today)
+```
+
+**Enable round-robin:**
+
+Via environment variable:
+```bash
+ROUND_ROBIN=true
+```
+
+Or via CLI flag:
+```bash
+npm start -- --round-robin
+```
+
+**Monitor rotation in logs:**
+Each request log shows which account was used and its request count:
+```
+[New Streaming Request] Using account account-alpha (58.3 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-beta  (59.1 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-gamma (57.9 minutes left)) (Request #1 today)
+[New Streaming Request] Using account account-alpha (58.2 minutes left)) (Request #2 today)
 ```
 
 ## Example Usage
@@ -252,11 +319,14 @@ curl -X POST http://localhost:8080/v1/chat/completions \
 
 The proxy supports the following Qwen models:
 
-*   `qwen3-coder-plus` - Primary coding model with enhanced capabilities
+*   `qwen3.5-plus` - User-facing Qwen 3.5 label. The proxy maps this to upstream `coder-model` automatically.
+*   `qwen3-coder-plus` - Alias for the same coder model family. Also mapped to upstream `coder-model`.
 *   `qwen3-coder-flash` - Faster, lighter coding model for quick responses
 *   `vision-model` - Multimodal model with image processing capabilities
 
-**Note**: Use the exact model name as shown above when configuring your client applications.
+> **Note on model mapping:** `qwen3.5-plus` and `qwen3-coder-plus` are accepted by the proxy as client-facing names and are normalized to upstream `coder-model` when calling Qwen. OAuth credentials are sufficient; no separate Bailian API key is required.
+
+**Note**: Use the exact model names as shown above when configuring your client applications.
 
 ## Supported Endpoints
 
@@ -443,5 +513,3 @@ For more detailed documentation, see the `docs/` directory.
 For information about configuring a default account, see `docs/default-account.md`.
 
 ---
-
-
