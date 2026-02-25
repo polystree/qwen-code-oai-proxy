@@ -17,10 +17,11 @@ A production-grade, high-performance Go proxy that translates OpenAI-compatible 
 ## Architecture
 
 ```
-cmd/
-  auth/         OAuth 2.0 device-code flow for linking Qwen accounts
-  migrate/      Migrate accounts from the Node.js version
-  proxy/        Main HTTP server
+cmd/qwen-proxy/
+  main.go       Entry point with subcommands (serve, auth, migrate)
+  serve.go      Main HTTP server
+  auth.go       OAuth 2.0 device-code flow for linking Qwen accounts
+  migrate.go    Migrate accounts from the Node.js version
 
 internal/
   config/       Environment-based configuration
@@ -31,6 +32,8 @@ internal/
   qwen/         Qwen/Dashscope API client & OpenAI-compatible types
   scheduler/    Background token-refresh service
   state/        In-memory state manager with SQLite persistence
+
+pkg/logger/     Structured logging with colored output
 ```
 
 ---
@@ -42,14 +45,17 @@ internal/
 Requires **Go 1.22+**.
 
 ```bash
-# Build all binaries at once
-make build
+# Build single binary
+go build -o qwen-proxy ./cmd/qwen-proxy
 
-# Or build individually
-go build -o qwen-proxy  ./cmd/proxy
-go build -o qwen-auth   ./cmd/auth
-go build -o qwen-migrate ./cmd/migrate
+# Or use make
+make build
 ```
+
+The single binary includes all subcommands:
+- `./qwen-proxy serve` — Run the HTTP proxy server (default)
+- `./qwen-proxy auth` — Authenticate a new Qwen account
+- `./qwen-proxy migrate` — Migrate accounts from Node.js version
 
 ### 2. Setup Accounts
 
@@ -57,12 +63,12 @@ go build -o qwen-migrate ./cmd/migrate
 If you previously used the Node.js version and have accounts in `~/.qwen/`:
 
 ```bash
-DATA_DIR=./data ./qwen-migrate
+DATA_DIR=./data ./qwen-proxy migrate
 ```
 
 #### Option B: Add New Account
 ```bash
-DATA_DIR=./data ./qwen-auth
+DATA_DIR=./data ./qwen-proxy auth
 ```
 Follow the URL/QR code printed in the terminal to authenticate.
 
@@ -70,6 +76,11 @@ Follow the URL/QR code printed in the terminal to authenticate.
 
 ## Running the Proxy
 
+```bash
+DATA_DIR=./data ./qwen-proxy serve
+```
+
+Or simply:
 ```bash
 DATA_DIR=./data ./qwen-proxy
 ```
@@ -84,6 +95,15 @@ DATA_DIR=./data ./qwen-proxy
 | `API_KEY` | *(none)* | Comma-separated keys for client authentication |
 | `ROUND_ROBIN` | `false` | Enable round-robin account rotation |
 | `DEBUG_LOG` | `false` | Enable verbose request logging |
+
+### Subcommands
+
+| Command | Description |
+|---------|-------------|
+| `serve` | Run the HTTP proxy server (default if no command specified) |
+| `auth` | Authenticate a new Qwen account using device-code flow |
+| `migrate` | Migrate accounts from the Node.js version |
+| `help` | Show help for all available commands |
 
 ---
 
