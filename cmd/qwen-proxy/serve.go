@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -37,7 +38,7 @@ func runServe() {
 	}
 	defer db.Close() //nolint:errcheck // best-effort cleanup
 
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, filepath.Join(cfg.DataDir, "accounts"), log)
 	if err != nil {
 		log.Error("init state manager", "err", err)
 		os.Exit(1) //nolint:gocritic // exitAfterDefer

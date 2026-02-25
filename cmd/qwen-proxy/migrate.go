@@ -45,7 +45,7 @@ func runMigrate() {
 	}
 	defer db.Close() //nolint:errcheck // best-effort cleanup
 
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, filepath.Join(*dataDir, "accounts"), log)
 	if err != nil {
 		log.Error("failed to init state manager", "err", err)
 		os.Exit(1) //nolint:gocritic // exitAfterDefer

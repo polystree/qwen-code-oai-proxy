@@ -21,7 +21,7 @@ func newTestManager(t *testing.T) (*state.Manager, *sql.DB) {
 	if err != nil {
 		t.Fatalf("OpenDB: %v", err)
 	}
-	mgr, err := state.New(db, newTestLogger())
+	mgr, err := state.New(db, "", newTestLogger())
 	if err != nil {
 		_ = db.Close()
 		t.Fatalf("state.New: %v", err)

@@ -122,6 +122,8 @@ func (c *Client) getBestAccount(ctx context.Context) (*state.AccountCredentials,
 }
 
 // getRoundRobinAccount cycles through accounts in a deterministic order.
+// The atomic counter advances exactly once per call so that consecutive
+// requests rotate predictably even when some accounts are unavailable.
 func (c *Client) getRoundRobinAccount(ctx context.Context) (*state.AccountCredentials, error) {
 	accounts := c.mgr.ListAccounts()
 	if len(accounts) == 0 {
@@ -130,8 +132,10 @@ func (c *Client) getRoundRobinAccount(ctx context.Context) (*state.AccountCreden
 	sort.Slice(accounts, func(i, j int) bool { return accounts[i].ID < accounts[j].ID })
 
 	n := len(accounts)
+	// Advance the counter exactly once per request — not per skip.
+	startIdx := int(c.roundRobinIdx.Add(1)-1) % n
 	for i := 0; i < n; i++ {
-		idx := int(c.roundRobinIdx.Add(1)-1) % n
+		idx := (startIdx + i) % n
 		acc := accounts[idx]
 		if c.mgr.IsAccountFailed(acc.ID) {
 			continue

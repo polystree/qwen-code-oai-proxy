@@ -1,3 +1,6 @@
+# Compiled binary
+qwen-proxy
+
 # Data directory with SQLite databases
 data/
 *.db

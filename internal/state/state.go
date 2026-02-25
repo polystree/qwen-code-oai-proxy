@@ -11,12 +11,12 @@ import (
 
 // AccountCredentials holds OAuth credentials for a single Qwen account.
 type AccountCredentials struct {
-	ID           string
-	AccessToken  string
-	RefreshToken string
-	TokenType    string
-	ResourceURL  string
-	ExpiryDate   int64 // Unix milliseconds
+	ID           string `json:"id"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	TokenType    string `json:"token_type"`
+	ResourceURL  string `json:"resource_url"`
+	ExpiryDate   int64  `json:"expiry_date"` // Unix milliseconds
 }
 
 // IsTokenValid reports whether the token is present and not yet expired
@@ -35,12 +35,13 @@ type TokenUsageEntry struct {
 	OutputTokens int64
 }
 
-// Manager holds in-memory caches backed by SQLite.
+// Manager holds in-memory caches backed by SQLite and JSON file backups.
 // All map mutations are protected by sync.RWMutex instances so multiple
 // goroutines can safely call the public methods concurrently.
 type Manager struct {
-	db  *sql.DB
-	log *slog.Logger
+	db      *sql.DB
+	log     *slog.Logger
+	jsonDir string // directory for per-account JSON backup files
 
 	// General state lock (request counts, token usage, failed accounts)
 	mu             sync.RWMutex
@@ -58,10 +59,13 @@ type Manager struct {
 }
 
 // New creates a Manager, opens the DB, and loads persisted state into memory.
-func New(db *sql.DB, log *slog.Logger) (*Manager, error) {
+// jsonDir is the directory where per-account JSON backup files are stored.
+// Pass an empty string to disable JSON persistence.
+func New(db *sql.DB, jsonDir string, log *slog.Logger) (*Manager, error) {
 	m := &Manager{
 		db:             db,
 		log:            log,
+		jsonDir:        jsonDir,
 		requestCounts:  make(map[string]map[string]int64),
 		tokenUsage:     make(map[string]map[string]*TokenUsageEntry),
 		failedAccounts: make(map[string]string),
@@ -70,6 +74,11 @@ func New(db *sql.DB, log *slog.Logger) (*Manager, error) {
 	}
 	if err := m.loadFromDB(); err != nil {
 		return nil, fmt.Errorf("load state from db: %w", err)
+	}
+	// Recover any accounts present in JSON files but missing from the DB
+	// (e.g. after accidental DB deletion or corruption).
+	if err := m.mergeFromJSON(); err != nil {
+		m.log.Warn("could not merge JSON account backups", "err", err)
 	}
 	return m, nil
 }
@@ -171,11 +180,14 @@ func (m *Manager) ResetDailyFailures() {
 
 // ─── Account credentials ──────────────────────────────────────────────────────
 
-// SetAccount upserts the credentials for an account.
+// SetAccount upserts the credentials for an account and writes a JSON backup.
 func (m *Manager) SetAccount(creds *AccountCredentials) {
 	m.accountMu.Lock()
-	defer m.accountMu.Unlock()
 	m.accounts[creds.ID] = creds
+	m.accountMu.Unlock()
+	if err := writeAccountJSON(m.jsonDir, creds); err != nil {
+		m.log.Warn("could not write account JSON backup", "account", creds.ID, "err", err)
+	}
 }
 
 // GetAccount returns a deep copy of the credentials for id, or nil if not found.
@@ -203,11 +215,14 @@ func (m *Manager) ListAccounts() []*AccountCredentials {
 	return out
 }
 
-// RemoveAccount deletes the account with the given id.
+// RemoveAccount deletes the account with the given id and its JSON backup.
 func (m *Manager) RemoveAccount(id string) {
 	m.accountMu.Lock()
-	defer m.accountMu.Unlock()
 	delete(m.accounts, id)
+	m.accountMu.Unlock()
+	if err := removeAccountJSON(m.jsonDir, id); err != nil {
+		m.log.Warn("could not remove account JSON backup", "account", id, "err", err)
+	}
 }
 
 // ─── Per-account refresh locks ────────────────────────────────────────────────
@@ -308,6 +323,13 @@ func (m *Manager) Flush(ctx context.Context) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
+
+	// Write JSON backups after a successful DB flush.
+	for _, acc := range accs {
+		if err := writeAccountJSON(m.jsonDir, acc); err != nil {
+			m.log.Warn("could not write account JSON backup", "account", acc.ID, "err", err)
+		}
+	}
 	return nil
 }
 
@@ -386,6 +408,28 @@ func (m *Manager) loadFromDB() error {
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
+
+// mergeFromJSON loads JSON backup files and adds any accounts not already
+// present in memory (e.g. after DB loss or corruption).
+func (m *Manager) mergeFromJSON() error {
+	jsonAccounts, err := loadAccountsFromDir(m.jsonDir)
+	if err != nil {
+		return err
+	}
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+	recovered := 0
+	for _, acc := range jsonAccounts {
+		if _, exists := m.accounts[acc.ID]; !exists {
+			m.accounts[acc.ID] = acc
+			recovered++
+		}
+	}
+	if recovered > 0 {
+		m.log.Info("recovered accounts from JSON backups", "count", recovered)
+	}
+	return nil
+}
 
 func todayStr() string { return time.Now().UTC().Format("2006-01-02") }
 

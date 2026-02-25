@@ -324,7 +324,7 @@ func TestFlushPersistsState(t *testing.T) {
 	}
 
 	// Create a new manager from the same DB
-	mgr2, err := state.New(db, newTestLogger())
+	mgr2, err := state.New(db, "", newTestLogger())
 	if err != nil {
 		t.Fatalf("state.New failed: %v", err)
 	}
@@ -438,7 +438,7 @@ func TestManagerInitFromDB(t *testing.T) {
 	}
 
 	// Create Manager - should load all data
-	mgr, err := state.New(db, newTestLogger())
+	mgr, err := state.New(db, "", newTestLogger())
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}

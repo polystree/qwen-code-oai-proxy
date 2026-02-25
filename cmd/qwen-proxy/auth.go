@@ -67,7 +67,7 @@ func authOpenManager(cfg *config.Config, log *slog.Logger) (mgr *state.Manager, 
 		log.Error("open state database", "err", err)
 		os.Exit(1) //nolint:gocritic // exitAfterDefer not applicable here
 	}
-	m, err := state.New(db, log)
+	m, err := state.New(db, filepath.Join(cfg.DataDir, "accounts"), log)
 	if err != nil {
 		_ = db.Close()
 		log.Error("init state manager", "err", err)
@@ -111,7 +111,7 @@ func authAdd(ctx context.Context, cfg *config.Config, log *slog.Logger, accountI
 		os.Exit(1) //nolint:gocritic // exitAfterDefer acceptable for CLI commands
 	}
 
-	fmt.Printf("✓ Account '%s' authenticated and saved to %s/state.db\n", accountID, cfg.DataDir)
+	fmt.Printf("✓ Account '%s' authenticated and saved to %s/state.db and %s/accounts/\n", accountID, cfg.DataDir, cfg.DataDir)
 }
 
 func authList(_ context.Context, cfg *config.Config, log *slog.Logger) {

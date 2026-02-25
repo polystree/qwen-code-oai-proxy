@@ -39,7 +39,7 @@ func newTestClient(t *testing.T, serverURL string) *Client {
 	t.Helper()
 	db := newTestDB(t)
 	log := slog.Default()
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, "", log)
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}
@@ -366,7 +366,7 @@ func TestChatCompletions_AccountRotationOnAuthError(t *testing.T) {
 	// Create client with two accounts.
 	db := newTestDB(t)
 	log := slog.Default()
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, "", log)
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}
@@ -440,7 +440,7 @@ func TestChatCompletions_AccountRotationOnQuotaError(t *testing.T) {
 
 	db := newTestDB(t)
 	log := slog.Default()
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, "", log)
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestChatCompletions_AllAccountsFail(t *testing.T) {
 
 	db := newTestDB(t)
 	log := slog.Default()
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, "", log)
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}
@@ -670,7 +670,7 @@ func TestWebSearch_Success(t *testing.T) {
 	// Create a client that will use our custom transport to intercept the request.
 	db := newTestDB(t)
 	log := slog.Default()
-	mgr, err := state.New(db, log)
+	mgr, err := state.New(db, "", log)
 	if err != nil {
 		t.Fatalf("state.New: %v", err)
 	}
