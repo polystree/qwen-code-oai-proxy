@@ -222,6 +222,12 @@ func (c *Client) ChatCompletions(ctx context.Context, req *ChatCompletionRequest
 			continue
 		}
 		c.mgr.IncrementRequestCount(acc.ID)
+		if meta := logger.GetRequestMeta(ctx); meta != nil {
+			meta.DailyRequestCount = c.mgr.GetRequestCount(acc.ID)
+		}
+		if meta := logger.GetRequestMeta(ctx); meta != nil {
+			meta.DailyRequestCount = c.mgr.GetRequestCount(acc.ID)
+		}
 		if resp.Usage != nil {
 			c.mgr.AddTokenUsage(acc.ID, int64(resp.Usage.PromptTokens), int64(resp.Usage.CompletionTokens))
 		}

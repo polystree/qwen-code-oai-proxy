@@ -18,9 +18,10 @@ const (
 // writes by the client are visible to the middleware even though context
 // values are themselves immutable.
 type RequestMeta struct {
-	AccountID string
-	Model     string
-	Stream    bool
+	AccountID         string
+	Model             string
+	Stream            bool
+	DailyRequestCount int64 // per-account daily request count (set after increment)
 }
 
 // WithRequestNum returns a context carrying the global request number.

@@ -273,6 +273,34 @@ func (m *Manager) Flush(ctx context.Context) error {
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is a no-op
 
+	if err := flushRequestCounts(ctx, tx, rc); err != nil {
+		return err
+	}
+	if err := flushTokenUsage(ctx, tx, tu); err != nil {
+		return err
+	}
+	if err := flushFailedAccounts(ctx, tx, fa); err != nil {
+		return err
+	}
+	if err := flushAccounts(ctx, tx, accs); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	// Write JSON backups after a successful DB flush.
+	for _, acc := range accs {
+		if err := writeAccountJSON(m.jsonDir, acc); err != nil {
+			m.log.Warn("could not write account JSON backup", "account", acc.ID, "err", err)
+		}
+	}
+	return nil
+}
+
+// flushRequestCounts persists the request counts to the database.
+func flushRequestCounts(ctx context.Context, tx *sql.Tx, rc map[string]map[string]int64) error {
 	for accountID, dates := range rc {
 		for date, count := range dates {
 			if _, err := tx.ExecContext(ctx, `
@@ -283,7 +311,11 @@ func (m *Manager) Flush(ctx context.Context) error {
 			}
 		}
 	}
+	return nil
+}
 
+// flushTokenUsage persists the token usage to the database.
+func flushTokenUsage(ctx context.Context, tx *sql.Tx, tu map[string]map[string]*TokenUsageEntry) error {
 	for accountID, dates := range tu {
 		for date, e := range dates {
 			if _, err := tx.ExecContext(ctx, `
@@ -296,7 +328,11 @@ func (m *Manager) Flush(ctx context.Context) error {
 			}
 		}
 	}
+	return nil
+}
 
+// flushFailedAccounts persists the failed accounts to the database.
+func flushFailedAccounts(ctx context.Context, tx *sql.Tx, fa map[string]string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM failed_accounts`); err != nil {
 		return fmt.Errorf("clear failed_accounts: %w", err)
 	}
@@ -307,7 +343,11 @@ func (m *Manager) Flush(ctx context.Context) error {
 			return fmt.Errorf("insert failed_account(%s): %w", accountID, err)
 		}
 	}
+	return nil
+}
 
+// flushAccounts persists the accounts to the database.
+func flushAccounts(ctx context.Context, tx *sql.Tx, accs []*AccountCredentials) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM accounts`); err != nil {
 		return fmt.Errorf("clear accounts: %w", err)
 	}
@@ -317,17 +357,6 @@ func (m *Manager) Flush(ctx context.Context) error {
 			VALUES (?, ?, ?, ?, ?, ?)`,
 			acc.ID, acc.AccessToken, acc.RefreshToken, acc.TokenType, acc.ResourceURL, acc.ExpiryDate); err != nil {
 			return fmt.Errorf("insert account(%s): %w", acc.ID, err)
-		}
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
-	}
-
-	// Write JSON backups after a successful DB flush.
-	for _, acc := range accs {
-		if err := writeAccountJSON(m.jsonDir, acc); err != nil {
-			m.log.Warn("could not write account JSON backup", "account", acc.ID, "err", err)
 		}
 	}
 	return nil

@@ -70,6 +70,9 @@ func RequestLogger(log *slog.Logger) func(http.Handler) http.Handler {
 			if meta.AccountID != "" {
 				attrs = append(attrs, "account", meta.AccountID)
 			}
+			if meta.DailyRequestCount > 0 {
+				attrs = append(attrs, "daily_count", meta.DailyRequestCount)
+			}
 			if meta.Model != "" {
 				attrs = append(attrs, "model", meta.Model)
 			}
