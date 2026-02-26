@@ -70,6 +70,9 @@ func runServe() {
 	mux.HandleFunc("GET /v1/models", handlers.Models(client))
 	mux.HandleFunc("POST /v1/web/search", handlers.WebSearch(client))
 
+	// Anthropic Messages API compatibility
+	mux.HandleFunc("POST /v1/messages", handlers.AnthropicMessages(cfg, client))
+
 	// MCP (Model Context Protocol) — SSE transport + JSON-RPC 2.0 dispatch
 	mcpHandler := mcp.New(cfg, client, log)
 	mux.HandleFunc("GET /mcp", mcpHandler.ServeSSE)

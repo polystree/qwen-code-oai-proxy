@@ -1,6 +1,3 @@
-# Compiled binary
-qwen-proxy
-
 # Data directory with SQLite databases
 data/
 *.db
@@ -12,6 +9,9 @@ data/
 .vscode/
 *.swp
 *.swo
+
+# Binaries
+/qwen-proxy
 
 # OS
 .DS_Store

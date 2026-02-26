@@ -8,6 +8,13 @@ import (
 	"github.com/polystree/qwen-code-oai-proxy/internal/state"
 )
 
+const (
+	accountStatusFailed   = "failed"
+	accountStatusExpired  = "expired"
+	accountStatusExpiring = "expiring_soon"
+	accountStatusHealthy  = "healthy"
+)
+
 // Health handles GET /health and returns account status and server metrics.
 func Health(mgr StateManager, startTime time.Time) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -38,16 +45,16 @@ func Health(mgr StateManager, startTime time.Time) http.HandlerFunc {
 
 func accountStatus(mgr StateManager, acc *state.AccountCredentials) string {
 	if mgr.IsAccountFailed(acc.ID) {
-		return "failed"
+		return accountStatusFailed
 	}
 	if !acc.IsTokenValid() {
-		return "expired"
+		return accountStatusExpired
 	}
 	if acc.ExpiryDate > 0 {
 		remaining := time.Until(time.UnixMilli(acc.ExpiryDate))
 		if remaining < 10*time.Minute {
-			return "expiring_soon"
+			return accountStatusExpiring
 		}
 	}
-	return "healthy"
+	return accountStatusHealthy
 }

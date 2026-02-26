@@ -12,12 +12,14 @@ type ChatCompletionRequest struct {
 	Model    string    `json:"model"`
 	Messages []Message `json:"messages"`
 
-	Temperature       *float64 `json:"temperature,omitempty"`
-	MaxTokens         *int     `json:"max_tokens,omitempty"`
-	TopP              *float64 `json:"top_p,omitempty"`
-	TopK              *int     `json:"top_k,omitempty"`              // Qwen-specific
-	RepetitionPenalty *float64 `json:"repetition_penalty,omitempty"` // Qwen-specific
-	EnableThinking    *bool    `json:"enable_thinking,omitempty"`    // Qwen-specific
+	Temperature          *float64 `json:"temperature,omitempty"`
+	MaxTokens            *int     `json:"max_tokens,omitempty"`
+	TopP                 *float64 `json:"top_p,omitempty"`
+	TopK                 *int     `json:"top_k,omitempty"`              // Qwen-specific
+	RepetitionPenalty    *float64 `json:"repetition_penalty,omitempty"` // Qwen-specific
+	Stop                 []string `json:"stop,omitempty"`
+	EnableThinking       *bool    `json:"enable_thinking,omitempty"`        // Qwen-specific
+	ThinkingBudgetTokens *int     `json:"thinking_budget_tokens,omitempty"` // Qwen-specific
 
 	Tools      []Tool          `json:"tools,omitempty"`
 	ToolChoice json.RawMessage `json:"tool_choice,omitempty"` // "auto"|"none"|object
@@ -29,11 +31,12 @@ type ChatCompletionRequest struct {
 // Message represents one turn in the conversation.
 // Content is json.RawMessage to support both string and multi-part []ContentPart.
 type Message struct {
-	Role       string          `json:"role"`
-	Content    json.RawMessage `json:"content,omitempty"`
-	ToolCalls  []ToolCall      `json:"tool_calls,omitempty"`
-	ToolCallID string          `json:"tool_call_id,omitempty"`
-	Name       string          `json:"name,omitempty"`
+	Role             string          `json:"role"`
+	Content          json.RawMessage `json:"content,omitempty"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	Name             string          `json:"name,omitempty"`
 }
 
 // ContentPart is one element of a multi-modal message array.
