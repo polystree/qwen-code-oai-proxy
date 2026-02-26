@@ -96,6 +96,15 @@ func (m *mockStateManager) Flush(ctx context.Context) error {
 	return m.flushErr
 }
 
+func (m *mockStateManager) RemoveAccount(id string) {
+	for i, acc := range m.accounts {
+		if acc.ID == id {
+			m.accounts = append(m.accounts[:i], m.accounts[i+1:]...)
+			return
+		}
+	}
+}
+
 // ---------- Mock: AuthClient ----------
 
 type mockAuthClient struct {

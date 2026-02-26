@@ -58,6 +58,8 @@ func AuthPoll(authClient AuthClient, mgr StateManager) http.HandlerFunc {
 
 		// Persist immediately so the server survives a restart.
 		if err := mgr.Flush(r.Context()); err != nil {
+			// Undo the in-memory activation since we failed to persist.
+			mgr.RemoveAccount(creds.ID)
 			httputil.WriteError(w, http.StatusInternalServerError, "persist_error", "authenticated but failed to save: "+err.Error())
 			return
 		}

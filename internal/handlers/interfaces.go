@@ -32,6 +32,7 @@ type StateManager interface {
 	GetRequestCount(accountID string) int64
 	IsAccountFailed(accountID string) bool
 	SetAccount(creds *state.AccountCredentials)
+	RemoveAccount(id string)
 	Flush(ctx context.Context) error
 }
 

@@ -127,9 +127,12 @@ func (a *AuthClient) PollForToken(ctx context.Context, deviceCode, codeVerifier 
 		case <-time.After(interval):
 		}
 
-		creds, retry, err := a.tryToken(ctx, deviceCode, codeVerifier)
+		creds, retry, slowDown, err := a.tryToken(ctx, deviceCode, codeVerifier)
 		if err != nil {
 			return nil, err // terminal error
+		}
+		if slowDown {
+			interval += 5 * time.Second
 		}
 		if !retry {
 			return creds, nil
@@ -139,7 +142,7 @@ func (a *AuthClient) PollForToken(ctx context.Context, deviceCode, codeVerifier 
 	return nil, fmt.Errorf("polling timed out after %d attempts", maxAttempts)
 }
 
-func (a *AuthClient) tryToken(ctx context.Context, deviceCode, codeVerifier string) (*state.AccountCredentials, bool, error) {
+func (a *AuthClient) tryToken(ctx context.Context, deviceCode, codeVerifier string) (*state.AccountCredentials, bool, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, authTimeout)
 	defer cancel()
 
@@ -152,18 +155,18 @@ func (a *AuthClient) tryToken(ctx context.Context, deviceCode, codeVerifier stri
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		a.cfg.QwenTokenEndpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, false, fmt.Errorf("build token poll request: %w", err)
+		return nil, false, false, fmt.Errorf("build token poll request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return nil, false, fmt.Errorf("token poll request: %w", err)
+		return nil, false, false, fmt.Errorf("token poll request: %w", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // best-effort cleanup
 
 	if resp.StatusCode >= 500 {
-		return nil, false, fmt.Errorf("token poll request returned HTTP %d", resp.StatusCode)
+		return nil, false, false, fmt.Errorf("token poll request returned HTTP %d", resp.StatusCode)
 	}
 
 	var body struct {
@@ -175,7 +178,7 @@ func (a *AuthClient) tryToken(ctx context.Context, deviceCode, codeVerifier stri
 		Error        string `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		return nil, false, fmt.Errorf("decode token poll response: %w", err)
+		return nil, false, false, fmt.Errorf("decode token poll response: %w", err)
 	}
 
 	switch body.Error {
@@ -187,15 +190,17 @@ func (a *AuthClient) tryToken(ctx context.Context, deviceCode, codeVerifier stri
 			TokenType:    body.TokenType,
 			ResourceURL:  body.ResourceURL,
 			ExpiryDate:   expiry,
-		}, false, nil
-	case "authorization_pending", "slow_down":
-		return nil, true, nil
+		}, false, false, nil
+	case "authorization_pending":
+		return nil, true, false, nil
+	case "slow_down":
+		return nil, true, true, nil
 	case "expired_token":
-		return nil, false, fmt.Errorf("device code has expired; restart the flow")
+		return nil, false, false, fmt.Errorf("device code has expired; restart the flow")
 	case "access_denied":
-		return nil, false, fmt.Errorf("access denied by user")
+		return nil, false, false, fmt.Errorf("access denied by user")
 	default:
-		return nil, false, fmt.Errorf("token error: %s", body.Error)
+		return nil, false, false, fmt.Errorf("token error: %s", body.Error)
 	}
 }
 

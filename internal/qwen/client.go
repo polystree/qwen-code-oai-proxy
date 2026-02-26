@@ -395,13 +395,34 @@ func (c *Client) ListModels() *ModelListResponse {
 
 // WebSearch performs a web search via Qwen Chat and returns raw JSON.
 func (c *Client) WebSearch(ctx context.Context, query string, page, rows int) (json.RawMessage, error) {
+	maxRetries := max(2, len(c.mgr.ListAccounts()))
+
+	var lastErr error
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		acc, err := c.getNextAccount(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		resp, err := c.doWebSearch(ctx, query, page, rows, acc)
+		if err != nil {
+			lastErr = err
+			c.handleAccountError(acc, err)
+			continue
+		}
+		c.mgr.IncrementRequestCount(acc.ID)
+		return resp, nil
+	}
+	return nil, fmt.Errorf("all %d attempts failed: %w", maxRetries, lastErr)
+}
+
+func (c *Client) doWebSearch(ctx context.Context, query string, page, rows int, acc *state.AccountCredentials) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, webSearchTimeout)
 	defer cancel()
 
-	acc, err := c.getNextAccount(ctx)
-	if err != nil {
-		return nil, err
-	}
 	reqBody, err := json.Marshal(WebSearchRequest{Query: query, Page: page, Rows: rows})
 	if err != nil {
 		return nil, fmt.Errorf("marshal web search request: %w", err)
