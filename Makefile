@@ -18,8 +18,8 @@ lint-fix: ## Run golangci-lint with auto-fix
 	golangci-lint run --fix ./...
 
 # ── Build & Test ───────────────────────────────────────────
-build: ## Build all binaries
-	go build ./...
+build: ## Build the qwen-proxy binary
+	go build -o qwen-proxy ./cmd/qwen-proxy
 
 run: ## Run the proxy server
 	go run ./cmd/qwen-proxy
