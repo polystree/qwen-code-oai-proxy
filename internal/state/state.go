@@ -449,7 +449,10 @@ func (m *Manager) mergeFromJSON() error {
 	defer m.accountMu.Unlock()
 	recovered := 0
 	for _, acc := range jsonAccounts {
-		if _, exists := m.accounts[acc.ID]; !exists {
+		existing, exists := m.accounts[acc.ID]
+		if !exists || acc.ExpiryDate > existing.ExpiryDate {
+			// Prefer JSON when the account is absent or JSON has a fresher token
+			// (e.g. refreshed in-process but the DB was never flushed).
 			m.accounts[acc.ID] = acc
 			recovered++
 		}

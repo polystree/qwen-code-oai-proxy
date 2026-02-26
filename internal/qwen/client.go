@@ -169,6 +169,9 @@ func (c *Client) refreshToken(ctx context.Context, acc *state.AccountCredentials
 	}
 	refreshed.ID = acc.ID
 	c.mgr.SetAccount(refreshed)
+	if err := c.mgr.Flush(ctx); err != nil {
+		c.log.Warn("flush after per-request token refresh failed", "account", acc.ID, "err", err)
+	}
 	return refreshed, nil
 }
 

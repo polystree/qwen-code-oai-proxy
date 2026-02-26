@@ -1,3 +1,6 @@
+# Environment (use .env.example as template)
+.env
+
 # Data directory with SQLite databases
 data/
 *.db
