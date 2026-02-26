@@ -17,3 +17,6 @@ data/
 .DS_Store
 Thumbs.db
 .beads/
+
+# Added by goreleaser init:
+dist/
