@@ -58,6 +58,9 @@ func runServe() {
 	rotator := scheduler.NewTokenRotator(mgr, client.Auth(), log)
 	go rotator.Start(ctx)
 
+	resetter := scheduler.NewDailyResetter(mgr, log)
+	go resetter.Start(ctx)
+
 	flusher := state.NewFlusher(mgr, cfg.FlushInterval, log)
 	go flusher.Start(ctx)
 

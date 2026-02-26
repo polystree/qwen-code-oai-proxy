@@ -23,6 +23,7 @@ type StateManager interface {
 	AcquireAccountLock(accountID string)
 	ReleaseAccountLock(accountID string)
 	Flush(ctx context.Context) error
+	ResetDailyFailures()
 }
 
 // AuthRefresher abstracts token refresh so it can be mocked in tests.
@@ -120,4 +121,41 @@ func (r *TokenRotator) needsRefresh(acc *state.AccountCredentials, now time.Time
 	}
 	expiry := time.UnixMilli(acc.ExpiryDate)
 	return expiry.Sub(now) < maxRefreshBuffer
+}
+
+// DailyResetter runs ResetDailyFailures once per day at midnight (local time),
+// clearing any accounts that were marked failed on a previous calendar day.
+type DailyResetter struct {
+	mgr StateManager
+	log *slog.Logger
+}
+
+// NewDailyResetter creates a new DailyResetter.
+func NewDailyResetter(mgr StateManager, log *slog.Logger) *DailyResetter {
+	return &DailyResetter{mgr: mgr, log: log}
+}
+
+// Start blocks until ctx is cancelled, firing ResetDailyFailures once per day
+// at the next calendar midnight.
+func (d *DailyResetter) Start(ctx context.Context) {
+	for {
+		next := nextMidnight()
+		d.log.Info("daily failure reset scheduled", "fires_at", next.Format(time.RFC3339))
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(time.Until(next)):
+		}
+
+		d.mgr.ResetDailyFailures()
+		d.log.Info("daily failure reset complete")
+	}
+}
+
+// nextMidnight returns the next midnight in local time.
+func nextMidnight() time.Time {
+	now := time.Now()
+	y, m, day := now.Date()
+	return time.Date(y, m, day+1, 0, 0, 0, 0, now.Location())
 }
