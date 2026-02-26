@@ -108,6 +108,11 @@ func (m *mockStateManager) Flush(_ context.Context) error {
 	return nil
 }
 
+func (m *mockStateManager) ResetDailyFailures() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+}
+
 func (m *mockStateManager) getFlushCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
