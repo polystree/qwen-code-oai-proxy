@@ -3,6 +3,7 @@ package anthropic
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -86,7 +87,7 @@ func (st *StreamTranslator) Write(p []byte) (n int, err error) {
 		line, err := st.buf.ReadString('\n')
 		if err != nil {
 			// No complete line yet, put back the remainder
-			if err.Error() == "EOF" {
+			if errors.Is(err, io.EOF) {
 				st.buf.WriteString(line)
 				break
 			}
@@ -435,9 +436,9 @@ func (st *StreamTranslator) sendPing() error {
 
 // sendContentBlockStop sends a content_block_stop event.
 func (st *StreamTranslator) sendContentBlockStop() error {
-	// Send empty signature for thinking blocks (required by Anthropic API)
+	// Send placeholder signature for thinking blocks (required by Anthropic API)
 	if st.blockType == "thinking" {
-		if err := st.sendContentBlockDeltaSignature(""); err != nil {
+		if err := st.sendContentBlockDeltaSignature("placeholder-signature"); err != nil {
 			return err
 		}
 	}
