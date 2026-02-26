@@ -17,11 +17,16 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/joho/godotenv"
 )
 
 var version = "dev"
 
 func main() {
+	// Load .env file if present (before any config.Load calls).
+	_ = godotenv.Load()
+
 	cmd := "serve" //nolint:goconst // CLI default used contextually
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
