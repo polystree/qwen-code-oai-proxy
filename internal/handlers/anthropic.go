@@ -56,7 +56,7 @@ func AnthropicMessages(cfg *config.Config, client ChatCompleter) http.HandlerFun
 			w.Header().Set("X-Accel-Buffering", "no")
 
 			// Wrap writer in a StreamTranslator to convert OpenAI SSE → Anthropic SSE.
-			msgID := "msg_" + openaiReq.Model // placeholder; real ID comes from upstream
+			msgID := "msg_" + anthropic.GenerateID()
 			translator := anthropic.NewStreamTranslator(w, openaiReq.Model, msgID)
 
 			if err := client.StreamChatCompletions(r.Context(), openaiReq, translator); err != nil {

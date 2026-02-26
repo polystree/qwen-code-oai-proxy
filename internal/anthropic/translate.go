@@ -1,9 +1,11 @@
 package anthropic
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"time"
+	"strings"
 
 	"github.com/polystree/qwen-code-oai-proxy/internal/qwen"
 )
@@ -301,7 +303,7 @@ func TranslateResponse(resp *qwen.ChatCompletionResponse) *MessagesResponse {
 	// Handle case where ID is empty
 	id := resp.ID
 	if id == "" {
-		id = "msg_" + generateID()
+		id = "msg_" + GenerateID()
 	}
 
 	// Map usage
@@ -364,15 +366,23 @@ func convertResponseContent(msg *qwen.Message) []ContentBlock {
 						})
 					} else if part.Type == "image_url" && part.ImageURL != nil {
 						url := part.ImageURL.URL
-						if len(url) > 22 && url[:22] == "data:image/;base64," {
-							blocks = append(blocks, ContentBlock{
-								Type: "image",
-								Source: &ImageSource{
-									Type:      "base64",
-									MediaType: "image/jpeg",
-									Data:      url[22:],
-								},
-							})
+						if strings.HasPrefix(url, "data:image/") {
+							commaIdx := strings.IndexByte(url, ',')
+							if commaIdx != -1 {
+								semiIdx := strings.IndexByte(url, ';')
+								mediaType := "image/jpeg" // default
+								if semiIdx > 5 && semiIdx < commaIdx {
+									mediaType = url[5:semiIdx]
+								}
+								blocks = append(blocks, ContentBlock{
+									Type: "image",
+									Source: &ImageSource{
+										Type:      "base64",
+										MediaType: mediaType,
+										Data:      url[commaIdx+1:],
+									},
+								})
+							}
 						}
 					}
 				}
@@ -401,8 +411,9 @@ func convertResponseContent(msg *qwen.Message) []ContentBlock {
 	return blocks
 }
 
-// generateID generates a simple ID for messages without one.
-func generateID() string {
-	// Simple ID generation - in production, use uuid or similar
-	return fmt.Sprintf("%x", time.Now().UnixNano())
+// GenerateID generates a UUID-like random hex string.
+func GenerateID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
